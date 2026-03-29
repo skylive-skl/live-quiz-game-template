@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { WebSocket } from 'ws';
 import { store } from '../store/index.js';
-import { CreateGameData, JoinGameData, Game, Player } from '../types.js';
+import { CreateGameData, JoinGameData, StartGameData, Game, Player } from '../types.js';
 
 export class GameService {
   private generateRoomCode(): string {
@@ -15,16 +15,16 @@ export class GameService {
 
   public createGame(ws: WebSocket, data: CreateGameData): { gameId?: string; code?: string; error?: string } {
     const hostUser = Array.from(store.users.values()).find(u => u.ws === ws);
-    
+
     if (!hostUser) {
       return { error: 'User not authenticated' };
     }
 
     const gameId = crypto.randomUUID();
     let code = '';
-    
+
     let codeExists = true;
-    while(codeExists) {
+    while (codeExists) {
       code = this.generateRoomCode();
       codeExists = false;
       for (const game of store.games.values()) {
@@ -70,7 +70,6 @@ export class GameService {
 
     let newPlayer: Player | undefined;
 
-    // Prevent double join, but update ws if returning
     const existingPlayer = foundGame.players.find(p => p.index === user.index);
     if (!existingPlayer) {
       newPlayer = {
@@ -81,11 +80,36 @@ export class GameService {
       };
       foundGame.players.push(newPlayer);
     } else {
-      existingPlayer.ws = ws; // Update connection just in case
+      existingPlayer.ws = ws;
       newPlayer = existingPlayer;
     }
 
     return { game: foundGame, playerUser: newPlayer };
+  }
+
+  public startGame(ws: WebSocket, data: StartGameData): { game?: Game; error?: string } {
+    const user = Array.from(store.users.values()).find(u => u.ws === ws);
+    if (!user) {
+      return { error: 'User not authenticated' };
+    }
+
+    const game = store.games.get(data.gameId);
+    if (!game) {
+      return { error: 'Game not found' };
+    }
+
+    if (game.hostId !== user.index) {
+      return { error: 'Only the host can start the game' };
+    }
+
+    if (game.status !== 'waiting') {
+      return { error: 'Game already started or finished' };
+    }
+
+    game.status = 'in_progress';
+    game.currentQuestion = 0;
+
+    return { game };
   }
 }
 
