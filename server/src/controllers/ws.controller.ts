@@ -35,7 +35,25 @@ export class WSController {
   }
 
   public handleDisconnect(ws: WebSocket) {
-    console.log('Client disconnected');
+    const { affectedGames } = gameService.handlePlayerDisconnect(ws);
+    
+    affectedGames.forEach(game => {
+      const updatePlayersMsg = {
+        type: 'update_players',
+        data: game.players.map(p => ({
+          name: p.name,
+          index: p.index,
+          score: p.score
+        })),
+        id: 0
+      };
+      this.broadcastToGame(game, updatePlayersMsg);
+
+      if (game.status === 'in_progress' && game.players.length > 0 && game.playerAnswers.size === game.players.length) {
+        if (game.questionTimer) clearTimeout(game.questionTimer);
+        this.handleTimerExpiration(game);
+      }
+    });
   }
 
   private handleReg(ws: WebSocket, data: any, id: number) {
@@ -147,7 +165,7 @@ export class WSController {
 
   private handleAnswer(ws: WebSocket, data: any, id: number) {
     const { game, allAnswered, error } = gameService.submitAnswer(ws, data);
-    
+
     if (error || !game) {
       console.error('Submit answer error:', error);
       return;
@@ -169,7 +187,7 @@ export class WSController {
     if (game.status !== 'in_progress') return;
 
     const resultData = gameService.resolveQuestion(game);
-    
+
     this.broadcastToGame(game, {
       type: 'question_result',
       data: resultData,
@@ -181,10 +199,10 @@ export class WSController {
     if (game.currentQuestion < game.questions.length) {
       setTimeout(() => {
         this.sendQuestion(game);
-      }, 3000); // Wait 3 seconds to show results
+      }, 3000);
     } else {
       game.status = 'finished';
-      
+
       const scoreboard = game.players
         .map(p => ({
           name: p.name,
