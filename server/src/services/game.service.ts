@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { WebSocket } from 'ws';
 import { store } from '../store/index.js';
-import { CreateGameData, JoinGameData, StartGameData, Game, Player } from '../types.js';
+import { CreateGameData, JoinGameData, StartGameData, AnswerData, Game, Player } from '../types.js';
 
 export class GameService {
   private generateRoomCode(): string {
@@ -110,6 +110,40 @@ export class GameService {
     game.currentQuestion = 0;
 
     return { game };
+  }
+
+  public submitAnswer(ws: WebSocket, data: AnswerData): { game?: Game; allAnswered?: boolean; error?: string } {
+    const user = Array.from(store.users.values()).find(u => u.ws === ws);
+    if (!user) {
+      return { error: 'User not authenticated' };
+    }
+
+    const game = store.games.get(data.gameId);
+    if (!game) {
+      return { error: 'Game not found' };
+    }
+
+    if (game.status !== 'in_progress' || game.currentQuestion !== data.questionIndex) {
+      return { error: 'Invalid game state or question index' };
+    }
+
+    const player = game.players.find(p => p.index === user.index);
+    if (!player) {
+      return { error: 'User is not a player in this game' };
+    }
+
+    if (game.playerAnswers.has(user.index)) {
+      return { error: 'Player already answered' };
+    }
+
+    game.playerAnswers.set(user.index, {
+      answerIndex: data.answerIndex,
+      timestamp: Date.now()
+    });
+
+    const allAnswered = game.playerAnswers.size === game.players.length;
+
+    return { game, allAnswered };
   }
 }
 

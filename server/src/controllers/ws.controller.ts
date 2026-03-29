@@ -23,6 +23,9 @@ export class WSController {
         case 'start_game':
           this.handleStartGame(ws, parsedMessage.data, parsedMessage.id);
           break;
+        case 'answer':
+          this.handleAnswer(ws, parsedMessage.data, parsedMessage.id);
+          break;
         default:
           console.warn('Unknown message type:', parsedMessage.type);
       }
@@ -140,6 +143,26 @@ export class WSController {
     }, (q.timeLimitSec + 1) * 1000);
 
     this.broadcastToGame(game, questionMsg);
+  }
+
+  private handleAnswer(ws: WebSocket, data: any, id: number) {
+    const { game, allAnswered, error } = gameService.submitAnswer(ws, data);
+    
+    if (error || !game) {
+      console.error('Submit answer error:', error);
+      return;
+    }
+
+    ws.send(JSON.stringify({
+      type: 'answer_accepted',
+      data: { questionIndex: data.questionIndex },
+      id
+    }));
+
+    if (allAnswered) {
+      if (game.questionTimer) clearTimeout(game.questionTimer);
+      this.handleTimerExpiration(game);
+    }
   }
 
   public handleTimerExpiration(game: Game) {
