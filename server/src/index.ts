@@ -1,7 +1,7 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import crypto from 'crypto';
 import { users, games } from './store.js';
-import { WSMessage, RegData, CreateGameData, Game } from './types.js';
+import { WSMessage, RegData, CreateGameData, JoinGameData, Game, Player } from './types.js';
 
 const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3000;
 
@@ -22,6 +22,9 @@ wss.on('connection', (ws: WebSocket) => {
           break;
         case 'create_game':
           handleCreateGame(ws, parsedMessage.data, parsedMessage.id);
+          break;
+        case 'join_game':
+          handleJoinGame(ws, parsedMessage.data, parsedMessage.id);
           break;
         default:
           console.warn('Unknown message type:', parsedMessage.type);
@@ -137,4 +140,81 @@ function handleCreateGame(ws: WebSocket, data: CreateGameData, id: number) {
     data: { gameId, code },
     id
   }));
+}
+
+function broadcastToGame(game: Game, message: any) {
+  const msgStr = JSON.stringify(message);
+  // Send to host
+  const host = users.get(game.hostId);
+  if (host && host.ws) {
+    host.ws.send(msgStr);
+  }
+  // Send to players
+  game.players.forEach(p => {
+    if (p.ws) {
+      p.ws.send(msgStr);
+    }
+  });
+}
+
+function handleJoinGame(ws: WebSocket, data: JoinGameData, id: number) {
+  let playerUser = Array.from(users.values()).find(u => u.ws === ws);
+  if (!playerUser) {
+    console.error('User not authenticated, cannot join game');
+    return;
+  }
+
+  let foundGame: Game | null = null;
+  for (const game of games.values()) {
+    if (game.code === data.code && game.status === 'waiting') {
+      foundGame = game;
+      break;
+    }
+  }
+
+  if (!foundGame) {
+    console.error('Game not found or already started');
+    // We could send an error back, but spec doesn't explicitly mention it.
+    return;
+  }
+
+  // Prevent double join
+  if (!foundGame.players.find(p => p.index === playerUser.index)) {
+    const newPlayer: Player = {
+      name: playerUser.name,
+      index: playerUser.index,
+      score: 0,
+      ws: ws
+    };
+    foundGame.players.push(newPlayer);
+  }
+
+  // Personal response
+  ws.send(JSON.stringify({
+    type: 'game_joined',
+    data: { gameId: foundGame.id },
+    id
+  }));
+
+  // Broadcast player_joined
+  broadcastToGame(foundGame, {
+    type: 'player_joined',
+    data: {
+      playerName: playerUser.name,
+      playerCount: foundGame.players.length
+    },
+    id: 0
+  });
+
+  // Broadcast update_players
+  const updatePlayersMsg = {
+    type: 'update_players',
+    data: foundGame.players.map(p => ({
+      name: p.name,
+      index: p.index,
+      score: p.score
+    })),
+    id: 0
+  };
+  broadcastToGame(foundGame, updatePlayersMsg);
 }
