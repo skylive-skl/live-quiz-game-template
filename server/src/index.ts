@@ -1,7 +1,7 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import crypto from 'crypto';
-import { users } from './store.js';
-import { WSMessage, RegData } from './types.js';
+import { users, games } from './store.js';
+import { WSMessage, RegData, CreateGameData, Game } from './types.js';
 
 const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3000;
 
@@ -19,6 +19,9 @@ wss.on('connection', (ws: WebSocket) => {
       switch (parsedMessage.type) {
         case 'reg':
           handleRegistration(ws, parsedMessage.data, parsedMessage.id);
+          break;
+        case 'create_game':
+          handleCreateGame(ws, parsedMessage.data, parsedMessage.id);
           break;
         default:
           console.warn('Unknown message type:', parsedMessage.type);
@@ -74,6 +77,64 @@ function handleRegistration(ws: WebSocket, data: RegData, id: number) {
   ws.send(JSON.stringify({
     type: 'reg',
     data: { name, index: userIndex, error: false, errorText: '' },
+    id
+  }));
+}
+
+function generateRoomCode(): string {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  let code = '';
+  for (let i = 0; i < 6; i++) {
+    code += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return code;
+}
+
+function handleCreateGame(ws: WebSocket, data: CreateGameData, id: number) {
+  let hostIndex = '';
+  for (const [key, user] of users.entries()) {
+    if (user.ws === ws) {
+      hostIndex = user.index;
+      break;
+    }
+  }
+
+  if (!hostIndex) {
+    console.error('User not authenticated, cannot create game');
+    return;
+  }
+
+  const gameId = crypto.randomUUID();
+  let code = '';
+  
+  let codeExists = true;
+  while(codeExists) {
+    code = generateRoomCode();
+    codeExists = false;
+    for (const [_, game] of games.entries()) {
+      if (game.code === code) {
+        codeExists = true;
+        break;
+      }
+    }
+  }
+
+  const newGame: Game = {
+    id: gameId,
+    code,
+    hostId: hostIndex,
+    questions: data.questions,
+    players: [],
+    currentQuestion: -1,
+    status: 'waiting',
+    playerAnswers: new Map()
+  };
+
+  games.set(gameId, newGame);
+
+  ws.send(JSON.stringify({
+    type: 'game_created',
+    data: { gameId, code },
     id
   }));
 }
