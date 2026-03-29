@@ -191,20 +191,13 @@ export class GameService {
 
     if (!user) return { affectedGames };
 
-    // Clear ws from user
     user.ws = undefined;
 
     for (const [gameId, game] of store.games.entries()) {
-      // If host disconnected, we could end the game, but let's keep it simple
-      // and focus on player disconnects as requested
-      
       const playerIndex = game.players.findIndex(p => p.index === user.index);
       if (playerIndex !== -1) {
-        // Remove player
         game.players.splice(playerIndex, 1);
         affectedGames.push(game);
-        
-        // Also remove their answer if they had one
         game.playerAnswers.delete(user.index);
       }
     }
