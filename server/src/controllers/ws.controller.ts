@@ -166,7 +166,42 @@ export class WSController {
   }
 
   public handleTimerExpiration(game: Game) {
-    console.log(`Timer expired for game ${game.id}, question ${game.currentQuestion}`);
+    if (game.status !== 'in_progress') return;
+
+    const resultData = gameService.resolveQuestion(game);
+    
+    this.broadcastToGame(game, {
+      type: 'question_result',
+      data: resultData,
+      id: 0
+    });
+
+    game.currentQuestion++;
+
+    if (game.currentQuestion < game.questions.length) {
+      setTimeout(() => {
+        this.sendQuestion(game);
+      }, 3000); // Wait 3 seconds to show results
+    } else {
+      game.status = 'finished';
+      
+      const scoreboard = game.players
+        .map(p => ({
+          name: p.name,
+          score: p.score
+        }))
+        .sort((a, b) => b.score - a.score)
+        .map((p, index) => ({
+          ...p,
+          rank: index + 1
+        }));
+
+      this.broadcastToGame(game, {
+        type: 'game_finished',
+        data: { scoreboard },
+        id: 0
+      });
+    }
   }
 
   public broadcastToGame(game: Game, message: any) {
