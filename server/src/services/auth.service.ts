@@ -1,29 +1,23 @@
 import crypto from 'crypto';
 import { WebSocket } from 'ws';
-import { store } from '../store/index.js';
+import { userRepository } from '../repositories/user.repository.js';
 import { RegData } from '../types.js';
 
 export class AuthService {
-  /**
-   * Handles user registration or login logic.
-   * Returns a tuple indicating [userIndex | null, error: boolean, errorText: string]
-   */
   public registerOrLogin(ws: WebSocket, data: RegData): { userIndex: string; error: boolean; errorText: string } {
     const { name, password } = data;
     let userIndex = '';
     let error = false;
     let errorText = '';
 
-    // Check if user exists
-    for (const [key, user] of store.users.entries()) {
-      if (user.name === name) {
-        if (user.password !== password) {
-          error = true;
-          errorText = 'Invalid password for this existing name.';
-        } else {
-          userIndex = user.index;
-        }
-        break;
+    const existingUser = userRepository.findByName(name);
+    
+    if (existingUser) {
+      if (existingUser.password !== password) {
+        error = true;
+        errorText = 'Invalid password for this existing name.';
+      } else {
+        userIndex = existingUser.index;
       }
     }
 
@@ -33,13 +27,13 @@ export class AuthService {
 
     if (!userIndex) {
       userIndex = crypto.randomUUID();
-      store.users.set(userIndex, { name, password, index: userIndex });
-    }
-
-    // Attach current websocket context
-    const user = store.users.get(userIndex);
-    if (user) {
-      user.ws = ws;
+      userRepository.save(userIndex, { name, password, index: userIndex, ws });
+    } else {
+      const user = userRepository.findById(userIndex);
+      if (user) {
+        user.ws = ws;
+        userRepository.save(userIndex, user);
+      }
     }
 
     return { userIndex, error: false, errorText: '' };

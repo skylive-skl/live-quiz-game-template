@@ -1,8 +1,8 @@
 import { WebSocket } from 'ws';
 import { WSMessage, Game } from '../types.js';
 import { authService } from '../services/auth.service.js';
-import { gameService } from '../services/game.service.js';
-import { store } from '../store/index.js';
+import { gameFacade } from '../services/game.facade.js';
+import { userRepository } from '../repositories/user.repository.js';
 
 export class WSController {
 
@@ -35,7 +35,7 @@ export class WSController {
   }
 
   public handleDisconnect(ws: WebSocket) {
-    const { affectedGames } = gameService.handlePlayerDisconnect(ws);
+    const { affectedGames } = gameFacade.handlePlayerDisconnect(ws);
     
     affectedGames.forEach(game => {
       const updatePlayersMsg = {
@@ -67,7 +67,7 @@ export class WSController {
   }
 
   private handleCreateGame(ws: WebSocket, data: any, id: number) {
-    const { gameId, code, error } = gameService.createGame(ws, data);
+    const { gameId, code, error } = gameFacade.createGame(ws, data);
 
     if (error) {
       console.error('Create game error:', error);
@@ -82,7 +82,7 @@ export class WSController {
   }
 
   private handleJoinGame(ws: WebSocket, data: any, id: number) {
-    const result = gameService.joinGame(ws, data);
+    const result = gameFacade.joinGame(ws, data);
 
     if (result.error || !result.game || !result.playerUser) {
       console.error('Join game error:', result.error);
@@ -119,7 +119,7 @@ export class WSController {
   }
 
   private handleStartGame(ws: WebSocket, data: any, id: number) {
-    const { game, error } = gameService.startGame(ws, data);
+    const { game, error } = gameFacade.startGame(ws, data);
     if (error || !game) {
       console.error('Start game error:', error);
       return;
@@ -164,7 +164,7 @@ export class WSController {
   }
 
   private handleAnswer(ws: WebSocket, data: any, id: number) {
-    const { game, allAnswered, error } = gameService.submitAnswer(ws, data);
+    const { game, allAnswered, error } = gameFacade.submitAnswer(ws, data);
 
     if (error || !game) {
       console.error('Submit answer error:', error);
@@ -186,7 +186,7 @@ export class WSController {
   public handleTimerExpiration(game: Game) {
     if (game.status !== 'in_progress') return;
 
-    const resultData = gameService.resolveQuestion(game);
+    const resultData = gameFacade.resolveQuestion(game);
 
     this.broadcastToGame(game, {
       type: 'question_result',
@@ -225,7 +225,7 @@ export class WSController {
   public broadcastToGame(game: Game, message: any) {
     const msgStr = JSON.stringify(message);
 
-    const host = store.users.get(game.hostId);
+    const host = userRepository.findById(game.hostId);
     if (host && host.ws) {
       host.ws.send(msgStr);
     }
